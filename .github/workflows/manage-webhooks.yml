@@ -11,6 +11,11 @@ name: figmaclaw — manage webhooks
 on:
   workflow_call:
     inputs:
+      runner:
+        description: 'Runner label for this job (any label the calling repository can use)'
+        required: false
+        type: string
+        default: ubuntu-24.04
       command:
         description: 'sync | validate | list | delete-all | register'
         required: true
@@ -36,7 +41,7 @@ on:
 
 jobs:
   manage:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     steps:
       - uses: actions/checkout@v7
         with:

@@ -484,7 +484,7 @@ CI workflow usage:
 ```bash
 figmaclaw claude-run figma/ \
   --needs-enrichment \
-  --model claude-sonnet-4-6 \
+  --model claude-sonnet-5-6 \
   --max-turns 80 \
   | tee /tmp/claude-raw.jsonl \
   | figmaclaw stream-format
@@ -526,7 +526,7 @@ To enrich all existing bare pages, trigger `claude-run.yml` via `workflow_dispat
 target: figma/
 needs_enrichment: true
 changed_only: false
-model: claude-sonnet-4-6
+model: claude-sonnet-5-6
 max_turns: 80
 max_files: 0
 ```

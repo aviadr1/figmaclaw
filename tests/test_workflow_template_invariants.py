@@ -8,8 +8,10 @@ import subprocess
 import textwrap
 from pathlib import Path
 
+import pytest
 import yaml
 
+from figmaclaw.commands.claude_run import DEFAULT_MODEL
 from figmaclaw.workflow_templates import bundled_template_text
 
 REPO_ROOT = Path(__file__).parents[1]
@@ -35,6 +37,48 @@ def _reusable_step_script(workflow_name: str, job_name: str, step_name: str) -> 
 
 def _publisher_script_text() -> str:
     return (REPO_ROOT / "scripts" / "publish_generated_registry.sh").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "census.yml",
+        "claude-run.yml",
+        "manage-webhooks.yml",
+        "sync.yml",
+        "variables.yml",
+        "webhook.yml",
+    ],
+)
+def test_callers_choose_the_runner_for_every_reusable_job(name: str) -> None:
+    """INVARIANT: the calling repository, which pays for these jobs, picks the runner."""
+    workflow = yaml.safe_load(_reusable_workflow_text(name))
+    # YAML 1.1 reads the unquoted `on` key as True.
+    runner = workflow[True]["workflow_call"]["inputs"]["runner"]
+
+    assert runner["type"] == "string"
+    assert runner["default"] == "ubuntu-24.04"
+    assert not runner.get("required", False)
+    assert {job["runs-on"] for job in workflow["jobs"].values()} == {"${{ inputs.runner }}"}
+
+
+def test_enrichment_model_is_the_same_everywhere() -> None:
+    """INVARIANT: the CLI, the reusable workflow and the templates agree on the model."""
+    reusable = yaml.safe_load(_reusable_workflow_text("claude-run.yml"))
+    models = {reusable[True]["workflow_call"]["inputs"]["model"]["default"]}
+    for name in ("figmaclaw-sync.yaml", "figmaclaw-webhook.yaml"):
+        for job in yaml.safe_load(bundled_template_text(name))["jobs"].values():
+            if "claude-run.yml" in job.get("uses", ""):
+                models.add(job["with"]["model"])
+
+    assert models == {DEFAULT_MODEL}
+
+
+def test_enrichment_installs_an_exact_claude_cli_version() -> None:
+    """INVARIANT: the same workflow commit always runs the same Claude Code CLI."""
+    script = _reusable_step_script("claude-run.yml", "run", "Install Claude Code CLI")
+
+    assert re.search(r"@anthropic-ai/claude-code@\d+\.\d+\.\d+$", script.strip())
 
 
 def test_webhook_template_debounces_with_isolated_group() -> None:
