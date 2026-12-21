@@ -18,13 +18,16 @@ import textwrap
 from pathlib import Path
 from unittest.mock import Mock
 
+import pytest
 from click.testing import CliRunner
 
 from figmaclaw.commands import claude_run as claude_run_mod
 from figmaclaw.commands.claude_run import (
+    DEFAULT_MODEL,
     ENRICHMENT_LOG_SCHEMA_VERSION,
     build_prompt,
     collect_files,
+    effort_flags,
     enrichment_info,
     needs_finalization,
     pending_sections,
@@ -48,6 +51,23 @@ class TestSyntaxValidity:
     def test_stream_format_compiles(self) -> None:
         script = Path(__file__).parent.parent / "figmaclaw" / "commands" / "stream_format.py"
         py_compile.compile(str(script), doraise=True)
+
+
+class TestEffort:
+    """Effort is explicit for our default model and never forced on another one."""
+
+    @pytest.mark.parametrize(
+        ("model", "effort", "expected"),
+        [
+            (DEFAULT_MODEL, None, ["--effort", "high"]),
+            (DEFAULT_MODEL, "low", ["--effort", "low"]),
+            ("claude-haiku-4-5", None, []),
+            ("claude-sonnet-4-6", None, []),
+            ("claude-sonnet-4-6", "medium", ["--effort", "medium"]),
+        ],
+    )
+    def test_effort_flags(self, model: str, effort: str | None, expected: list[str]) -> None:
+        assert effort_flags(model, effort) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -1175,6 +1195,47 @@ class TestClaudeRunExecutionBranches:
         assert "SYNC_OBS_CLAUDE_RUN event=claude_end" in result.output
         assert "exit_code=0 turns=2" in result.output
         assert "SYNC_OBS_CLAUDE_RUN event=run_end" in result.output
+
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [
+            ([], ["--effort", "high"]),
+            (["--effort", "low"], ["--effort", "low"]),
+            (["--model", "claude-haiku-4-5"], []),
+        ],
+    )
+    def test_command_hands_the_effort_to_claude(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        args: list[str],
+        expected: list[str],
+    ) -> None:
+        """INVARIANT: the effort a run uses is the one its options resolve to."""
+        md = tmp_path / "page.md"
+        self._write_placeholder_page(md)
+        monkeypatch.setattr(claude_run_mod, "enrichment_info", lambda _p, **_kw: (True, 1))
+        monkeypatch.setattr(
+            claude_run_mod,
+            "decide_next_batch",
+            lambda **_: self._budget_decision(True, "[budget] go"),
+        )
+        run_mock = Mock(return_value=claude_run_mod.ClaudeResult(exit_code=0))
+        monkeypatch.setattr(claude_run_mod, "_run_claude", run_mock)
+        monkeypatch.setattr(claude_run_mod, "count_commits_since", lambda *_args, **_kwargs: 1)
+        monkeypatch.setattr(
+            claude_run_mod.subprocess,
+            "run",
+            lambda *args, **kwargs: Mock(stdout="", returncode=0),
+        )
+
+        result = CliRunner().invoke(
+            cli,
+            ["--repo-dir", str(tmp_path), "claude-run", str(md), "--prompt", "noop", *args],
+        )
+
+        assert result.exit_code == 0
+        assert run_mock.call_args.kwargs["extra_flags"] == expected
 
 
 def test_collect_files_matches_inspect_enrich_must_schema_upgrade(tmp_path: Path) -> None:

@@ -60,6 +60,8 @@ from figmaclaw.verdict import (
     write_step_summary,
 )
 
+DEFAULT_MODEL = "claude-sonnet-5-6"
+DEFAULT_MODEL_EFFORT = "high"
 SECTION_THRESHOLD = 80  # pages/sections above this use incremental mode
 ENRICHMENT_LOG = ".figma-sync/enrichment-log.csv"
 ENRICHMENT_LOG_ERROR = ".figma-sync/enrichment-log.error"
@@ -968,6 +970,17 @@ class ClaudeResult(pydantic.BaseModel):
     stop_reason: str = ""
 
 
+def effort_flags(model: str, effort: str | None) -> list[str]:
+    """Return the ``--effort`` flags for one Claude invocation.
+
+    Our default model gets an explicit level. Another model gets one only when
+    the caller asks, because some models do not support effort.
+    """
+    if effort is None and model == DEFAULT_MODEL:
+        effort = DEFAULT_MODEL_EFFORT
+    return ["--effort", effort] if effort else []
+
+
 def _run_claude(
     prompt: str,
     model: str,
@@ -1070,6 +1083,7 @@ def _invoke_claude_observed(
     frames: int,
     invocation: str,
     heartbeat_interval_s: int,
+    effort: str | None,
 ) -> tuple[ClaudeResult, float]:
     rel = _enrichment_rel_path(repo_dir, file_path)
     start = time.monotonic()
@@ -1094,7 +1108,7 @@ def _invoke_claude_observed(
             model=model,
             max_turns=max_turns,
             skip_permissions=skip_permissions,
-            extra_flags=[],
+            extra_flags=effort_flags(model, effort),
             stream_log_path=stream_log_path,
         )
     dur = time.monotonic() - start
@@ -1133,8 +1147,15 @@ def _invoke_claude_observed(
 )
 @click.option(
     "--model",
-    default="claude-sonnet-4-6",
+    default=DEFAULT_MODEL,
     help="Claude model.",
+)
+@click.option(
+    "--effort",
+    type=click.Choice(["low", "medium", "high", "xhigh", "max"]),
+    default=None,
+    help=f"Claude effort level. Defaults to {DEFAULT_MODEL_EFFORT} for the default model; "
+    "other models keep their own default.",
 )
 @click.option(
     "--max-turns",
@@ -1190,6 +1211,7 @@ def claude_run_cmd(
     prompt_file: Path | None,
     prompt_text: str | None,
     model: str,
+    effort: str | None,
     max_turns: int,
     glob_pattern: str,
     changed_only: bool,
@@ -1523,6 +1545,7 @@ def claude_run_cmd(
                         frames=total_pending,
                         invocation=f"batch-{chunk_num}",
                         heartbeat_interval_s=heartbeat_interval_s,
+                        effort=effort,
                     )
                     ok = rc.exit_code == 0
                     _log_enrichment(
@@ -1635,6 +1658,7 @@ def claude_run_cmd(
                         frames=frame_count,
                         invocation="finalize",
                         heartbeat_interval_s=heartbeat_interval_s,
+                        effort=effort,
                     )
                     ok = rc.exit_code == 0
                     _log_enrichment(
@@ -1693,6 +1717,7 @@ def claude_run_cmd(
                     frames=frame_count,
                     invocation="whole-page",
                     heartbeat_interval_s=heartbeat_interval_s,
+                    effort=effort,
                 )
                 ok = rc.exit_code == 0
                 _log_enrichment(

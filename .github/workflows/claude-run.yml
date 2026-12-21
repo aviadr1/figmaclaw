@@ -7,6 +7,11 @@
 on:
   workflow_call:
     inputs:
+      runner:
+        description: 'Runner label for this job (any label the calling repository can use)'
+        required: false
+        type: string
+        default: ubuntu-24.04
       target:
         required: true
         type: string
@@ -19,7 +24,12 @@ on:
       model:
         required: false
         type: string
-        default: 'claude-sonnet-4-6'
+        default: 'claude-sonnet-5-6'
+      effort:
+        required: false
+        type: string
+        default: ''
+        description: 'Claude effort level (default: high for the default model, otherwise the model''s own)'
       max_turns:
         required: false
         type: number
@@ -71,7 +81,7 @@ concurrency:
 
 jobs:
   run:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 55
     permissions:
       contents: write
@@ -88,7 +98,7 @@ jobs:
           node-version: '22'
 
       - name: Install Claude Code CLI
-        run: npm install -g @anthropic-ai/claude-code
+        run: npm install -g @anthropic-ai/claude-code@2.1.354
 
       - uses: actions/setup-python@v7
         with:
@@ -133,6 +143,10 @@ jobs:
           fi
           if [ "${{ inputs.section_mode }}" = "true" ]; then
             FLAGS="$FLAGS --section-mode"
+          fi
+
+          if [ -n "${{ inputs.effort }}" ]; then
+            FLAGS="$FLAGS --effort ${{ inputs.effort }}"
           fi
 
           PROMPT_FLAG=""
